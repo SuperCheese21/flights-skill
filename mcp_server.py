@@ -1,10 +1,16 @@
 import sys
 import json
 import logging
+import os
 from fast_flights import FlightData, Passengers, get_flights
 
-# Configure logging to file since stdout is used for protocol
-logging.basicConfig(filename='mcp_server.log', level=logging.INFO)
+# Configure logging to file since stdout is used for protocol.
+# Anchor to this script's directory so the log doesn't land in whatever
+# project the MCP client happens to be running from.
+logging.basicConfig(
+    filename=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mcp_server.log'),
+    level=logging.INFO,
+)
 
 def search_logic(origin, dest, date):
     logging.info(f"Searching: {origin} -> {dest} on {date}")
