@@ -8,6 +8,7 @@ This tool wraps the [fast-flights](https://github.com/AWeirdDev/flights) library
 
 ## 🚀 Features
 - **Real-time Google Flights Data**: Scrapes live prices via Protobuf reverse-engineering.
+- **One-way, Round-trip, Multi-city & Per-leg Searches**: Price a whole itinerary as one ticket, or search each flight separately and compare.
 - **Structured Output**: Returns clean JSON for AI consumption.
 - **Fast**: No browser automation required (uses `requests` fallback).
 - **Unit Tested**: Includes comprehensive test suite.
@@ -34,9 +35,19 @@ Run the script directly from the command line:
 ```bash
 # Syntax: python search.py ORIGIN DEST DATE
 python search.py SFO JFK 2026-03-01
+
+# Round trip: one ticket (options shown are outbound flights, priced for the round trip)
+python search.py --round-trip SFO LIS 2026-03-01 2026-03-08
+
+# Multi-city: one ticket for the whole trip (options shown are for the first flight).
+# Uses SerpApi (SERPAPI_API_KEY), then a browser where you solve any CAPTCHA.
+python search.py --multi-city SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
+
+# Per-leg: a separate one-way search for each flight, plus the cheapest total
+python search.py --per-leg SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
 ```
 
-**Output:**
+**Output** (one-way):
 ```json
 {
   "current_price": "typical",
@@ -76,6 +87,12 @@ This repo includes a native **MCP Server** implementation (compatible with Claud
     }
     ```
 2.  Restart Claude Desktop. You can now ask: "Find me cheap flights to Tokyo".
+
+The server exposes four tools:
+- `search_flights`: one-way search (`origin`, `destination`, `date`).
+- `search_round_trip`: prices a round trip as one ticket (`origin`, `destination`, `depart_date`, `return_date`). Results are outbound options, priced for the whole round trip.
+- `search_multi_city`: prices `legs` (2–6 `{origin, destination, date}` objects) as one ticket on Google Flights. Results are options for the first flight, priced for the whole trip. Google blocks automated multi-city searches with a CAPTCHA, so this uses [SerpApi](https://serpapi.com/google-flights-api) while your account has searches left (free plan: 250/month; add `"env": { "SERPAPI_API_KEY": "..." }` to the server's config above), then opens a browser window where you solve the CAPTCHA yourself. The browser fallback needs `pip install playwright && playwright install chromium`.
+- `search_flights_per_leg`: searches each of `legs` (up to 6) as its own one-way ticket and returns every leg's options plus `cheapest_total`.
 
 ### OpenClaw
 Add this repo to your skills directory and map `flight_search` to:
