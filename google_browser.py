@@ -1,9 +1,9 @@
-"""Multi-city Google Flights search in a visible browser, with a person solving any CAPTCHA.
+"""Multi-city Google Flights search in a browser window.
 
 Used when SerpApi has no searches left. Opens Google Flights in a Chromium window that keeps
-its own profile (cookies) between runs. If Google shows its "unusual traffic" CAPTCHA, the
-window stays open and waits for the person at the computer to solve it; nothing here tries to
-solve or avoid the CAPTCHA automatically.
+its own profile (cookies) between runs. If Google shows its "unusual traffic" CAPTCHA, this
+stops and raises GoogleBlocked, and the search moves to ITA Matrix (see search.py); nothing
+here tries to solve or avoid the CAPTCHA.
 
 Needs Playwright: pip install playwright && playwright install chromium
 """
@@ -13,10 +13,10 @@ from fast_flights import FlightData, Passengers
 from fast_flights.core import parse_response
 from fast_flights.filter import TFSData
 
+from google_block import GoogleBlocked
+
 PROFILE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".browser-profile")
-# How long to wait for the person to solve a CAPTCHA.
-CAPTCHA_TIMEOUT_MS = 5 * 60 * 1000
-# How long to wait for results once the page is past any CAPTCHA.
+# How long to wait for results.
 RESULTS_TIMEOUT_MS = 45 * 1000
 # A flight row in the results lists that fast-flights parses. (fast-flights' own wait target,
 # .eQ35Ce, exists on one-way result pages but not on multi-city ones.)
@@ -67,21 +67,13 @@ def fetch_results_html(url):
                 page.click('text="Accept all"')
 
             if _on_captcha(page):
-                page.bring_to_front()
-                try:
-                    # Google redirects back to the results once the CAPTCHA is solved.
-                    page.wait_for_url(lambda u: "/sorry/" not in u, timeout=CAPTCHA_TIMEOUT_MS)
-                except PwTimeout:
-                    raise BrowserSearchError(
-                        "Google showed a CAPTCHA in the browser window and it wasn't solved "
-                        f"within {CAPTCHA_TIMEOUT_MS // 60000} minutes."
-                    ) from None
+                raise GoogleBlocked("Google showed its unusual-traffic CAPTCHA in the browser.")
 
             try:
                 page.locator(RESULTS_SELECTOR).first.wait_for(timeout=RESULTS_TIMEOUT_MS)
             except PwTimeout:
                 if _on_captcha(page):
-                    raise BrowserSearchError("Google showed another CAPTCHA; try again.") from None
+                    raise GoogleBlocked("Google showed its unusual-traffic CAPTCHA in the browser.") from None
                 raise BrowserSearchError("Google Flights didn't show any results.") from None
 
             # Results can keep streaming in after the first rows appear.
