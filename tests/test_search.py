@@ -7,7 +7,6 @@ import os
 import shutil
 import tempfile
 import time
-import urllib.parse
 
 # Add parent directory to path to import search.py
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -112,42 +111,6 @@ LEGS = [
 ]
 
 
-def _serp_item(price, airlines=("TAP Air Portugal",), minutes=665):
-    return {
-        "flights": [
-            {"departure_airport": {"id": "SFO", "time": "2026-03-01 16:35"},
-             "arrival_airport": {"id": "LIS", "time": "2026-03-02 11:40"},
-             "airline": a, "flight_number": f"TP {238 + i}"}
-            for i, a in enumerate(airlines)
-        ],
-        "total_duration": minutes,
-        "price": price,
-    }
-
-
-def _http_response(payload):
-    res = MagicMock()
-    res.read.return_value = json.dumps(payload).encode()
-    res.__enter__.return_value = res
-    return res
-
-
-def _route(search_payload, searches_left=100):
-    """urlopen stand-in: Account API answers with the count, search answers with the payload."""
-    calls = []
-
-    def fake(req, **kwargs):
-        calls.append(req.full_url)
-        if "/account.json" in req.full_url:
-            return _http_response({"total_searches_left": searches_left})
-        if isinstance(search_payload, Exception):
-            raise search_payload
-        return _http_response(search_payload)
-    return fake, calls
-
-
-BROWSER_RESULT = {"current_price": "typical", "first_leg_flights": [{"name": "TAP", "price": "$900"}]}
-
 # A one-way option as ita_matrix.search returns it.
 MATRIX_ONE_WAY_OPTION = {
     "id": "sol1", "name": "American", "carriers": ["AA"], "price": "$743.79",
@@ -164,102 +127,52 @@ MATRIX_ROUND_TRIP_OPTION = {
          "stops": ["DFW"], "flights": ["AA9019", "AA2412"], "warnings": []},
     ],
 }
+MATRIX_MULTI_CITY_OPTION = {
+    "id": "sol9", "name": "TAP Air Portugal, ITA", "carriers": ["TP", "AZ"], "price": "$1,450.00",
+    "price_value": 1450.0, "currency": "USD",
+    "slices": [
+        {"origin": "SFO", "destination": "LIS", "departure": "2026-03-01T16:35-08:00",
+         "arrival": "2026-03-02T11:40+00:00", "duration": "11h 5m", "duration_min": 665,
+         "stops": [], "flights": ["TP238"], "warnings": []},
+        {"origin": "LIS", "destination": "FCO", "departure": "2026-03-06T10:00+00:00",
+         "arrival": "2026-03-06T13:55+01:00", "duration": "2h 55m", "duration_min": 175,
+         "stops": [], "flights": ["TP836"], "warnings": []},
+        {"origin": "FCO", "destination": "SFO", "departure": "2026-03-12T10:30+01:00",
+         "arrival": "2026-03-12T14:10-07:00", "duration": "12h 40m", "duration_min": 760,
+         "stops": [], "flights": ["AZ610"], "warnings": []},
+    ],
+}
 BLOCK_PAGE = RuntimeError("No flights found:\n# Verifying your request...\n\nPlease wait while we verify your session.")
 
 
-@patch.dict(os.environ, {"SERPAPI_API_KEY": "serp_key"})
 class TestMultiCity(unittest.TestCase):
 
-    def tearDown(self):
-        google_block.clear()
-
-    @patch('search.google_browser.search_multi_city')
-    @patch('serpapi.urllib.request.urlopen')
-    def test_uses_serpapi_with_all_legs(self, mock_urlopen, mock_browser):
-        fake, calls = _route({
-            "best_flights": [_serp_item(1450, ("TAP Air Portugal", "ITA Airways"))],
-            "other_flights": [_serp_item(980)],
-            "price_insights": {"price_level": "low"},
-        }, searches_left=42)
-        mock_urlopen.side_effect = fake
-
-        out = search.search_multi_city(LEGS)
-
-        mock_browser.assert_not_called()
-        self.assertEqual(len(calls), 2)
-        self.assertIn("/account.json", calls[0])
-        q = urllib.parse.parse_qs(urllib.parse.urlparse(calls[1]).query)
-        self.assertEqual(q["engine"], ["google_flights"])
-        self.assertEqual(q["type"], ["3"])
-        self.assertEqual(q["api_key"], ["serp_key"])
-        self.assertEqual(json.loads(q["multi_city_json"][0]), [
-            {"departure_id": "SFO", "arrival_id": "LIS", "date": "2026-03-01"},
-            {"departure_id": "LIS", "arrival_id": "FCO", "date": "2026-03-06"},
-            {"departure_id": "FCO", "arrival_id": "SFO", "date": "2026-03-12"},
-        ])
-
-        self.assertEqual(out["source"], "serpapi")
-        self.assertEqual(out["serpapi_searches_left"], 41)
-        self.assertNotIn("fallback_reason", out)
-        self.assertEqual(out["current_price"], "low")
-        first = out["first_leg_flights"][0]
-        self.assertEqual(first["name"], "TAP Air Portugal, ITA Airways")
-        self.assertEqual(first["price"], "$1,450")
-        self.assertEqual(first["duration"], "11h 5m")
-        self.assertEqual(first["stops"], 1)
-        self.assertEqual(first["flights"], ["TP 238", "TP 239"])
-        self.assertEqual(out["first_leg_flights"][1]["price"], "$980")
-
-    @patch('search.google_browser.search_multi_city', return_value=BROWSER_RESULT)
-    @patch('serpapi.urllib.request.urlopen')
-    def test_falls_back_to_browser_when_no_searches_left(self, mock_urlopen, mock_browser):
-        fake, calls = _route({"best_flights": []}, searches_left=0)
-        mock_urlopen.side_effect = fake
-
+    @patch('search.get_flights')
+    @patch('search.ita_matrix.search', return_value={"options": [MATRIX_MULTI_CITY_OPTION]})
+    def test_uses_matrix_with_all_legs(self, mock_matrix, mock_get_flights):
         out = search.search_multi_city(LEGS, limit=5)
 
-        self.assertEqual(len(calls), 1)  # only the free Account API call
-        mock_browser.assert_called_once()
-        self.assertEqual(mock_browser.call_args.args[0][0], ("SFO", "LIS", "2026-03-01"))
-        self.assertEqual(out["source"], "google-browser")
-        self.assertIn("no searches left", out["fallback_reason"])
-        self.assertEqual(out["first_leg_flights"][0]["price"], "$900")
+        self.assertEqual(mock_matrix.call_args.args, (
+            [("SFO", "LIS", "2026-03-01"), ("LIS", "FCO", "2026-03-06"), ("FCO", "SFO", "2026-03-12")],
+            "multi-city",
+        ))
+        self.assertEqual(mock_matrix.call_args.kwargs["limit"], 5)
+        mock_get_flights.assert_not_called()
+        self.assertEqual(out["type"], "multi-city")
+        self.assertEqual(out["source"], "ita-matrix")
+        self.assertNotIn("fallback_reason", out)
+        self.assertEqual([l["origin"] for l in out["legs"]], ["SFO", "LIS", "FCO"])
+        f = out["first_leg_flights"][0]
+        self.assertEqual(f["price"], "$1,450.00")
+        self.assertEqual(f["departure"], "4:35 PM on Sun, Mar 1")
+        self.assertEqual([(l["origin"], l["destination"]) for l in f["later_legs"]],
+                         [("LIS", "FCO"), ("FCO", "SFO")])
+        self.assertEqual(f["later_legs"][1]["flight_numbers"], ["AZ610"])
 
-    @patch('search.google_browser.search_multi_city', return_value=BROWSER_RESULT)
-    @patch('serpapi.urllib.request.urlopen')
-    def test_falls_back_when_search_reports_out_of_searches(self, mock_urlopen, mock_browser):
-        fake, _ = _route({"error": "Your account has run out of searches."}, searches_left=1)
-        mock_urlopen.side_effect = fake
-        out = search.search_multi_city(LEGS)
-        self.assertEqual(out["source"], "google-browser")
-
-    @patch('search.google_browser.search_multi_city')
-    @patch('serpapi.urllib.request.urlopen')
-    def test_other_serpapi_errors_do_not_open_browser(self, mock_urlopen, mock_browser):
-        fake, _ = _route({"error": "Invalid API key."})
-        mock_urlopen.side_effect = fake
-        with self.assertRaisesRegex(Exception, "Invalid API key"):
+    @patch('search.ita_matrix.search', side_effect=Exception("Matrix didn't return results in time."))
+    def test_matrix_error_is_raised(self, mock_matrix):
+        with self.assertRaisesRegex(Exception, "in time"):
             search.search_multi_city(LEGS)
-        mock_browser.assert_not_called()
-
-    @patch('search.google_browser.search_multi_city', return_value=BROWSER_RESULT)
-    def test_no_key_uses_browser(self, mock_browser):
-        with patch.dict(os.environ, {"SERPAPI_API_KEY": ""}):
-            out = search.search_multi_city(LEGS)
-        self.assertEqual(out["source"], "google-browser")
-        self.assertIn("SERPAPI_API_KEY", out["fallback_reason"])
-
-    def test_browser_url_encodes_multi_city(self):
-        import google_browser
-        from fast_flights import flights_pb2 as PB
-        import base64
-        url = google_browser.flights_url([("SFO", "LIS", "2026-03-01"), ("LIS", "SFO", "2026-03-08")])
-        tfs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["tfs"][0]
-        info = PB.Info()
-        info.ParseFromString(base64.b64decode(tfs))
-        self.assertEqual(info.trip, PB.Trip.MULTI_CITY)
-        self.assertEqual([(d.from_flight.airport, d.to_flight.airport) for d in info.data],
-                         [("SFO", "LIS"), ("LIS", "SFO")])
 
     def test_requires_two_legs(self):
         with self.assertRaises(ValueError):
@@ -394,12 +307,11 @@ class TestCli(unittest.TestCase):
         out = self._run(['search.py', '--round-trip', 'SFO', 'LIS', '2026-03-01'])
         self.assertIn("Usage", out["error"])
 
-    @patch.dict(os.environ, {"SERPAPI_API_KEY": "serp_key"})
-    @patch('serpapi.urllib.request.urlopen')
-    def test_multi_city_flag(self, mock_urlopen):
-        mock_urlopen.side_effect = _route({"best_flights": [_serp_item(700)]})[0]
+    @patch('search.ita_matrix.search', return_value={"options": [MATRIX_MULTI_CITY_OPTION]})
+    def test_multi_city_flag(self, mock_matrix):
         out = self._run(['search.py', '--multi-city', 'SFO:LIS:2026-03-01', 'LIS:SFO:2026-03-08'])
         self.assertEqual(out["type"], "multi-city")
+        self.assertEqual(out["source"], "ita-matrix")
 
     @patch('search.get_flights')
     def test_per_leg_flag(self, mock_get_flights):
@@ -438,30 +350,24 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(data["type"], "round-trip")
         self.assertEqual(mock_get_flights.call_args.kwargs["trip"], "round-trip")
 
-    @patch.dict(os.environ, {"SERPAPI_API_KEY": "serp_key"})
-    @patch('serpapi.urllib.request.urlopen')
-    def test_calls_multi_city_tool(self, mock_urlopen):
-        mock_urlopen.side_effect = _route({"best_flights": [_serp_item(700)]})[0]
+    @patch('search.ita_matrix.search', return_value={"options": [MATRIX_MULTI_CITY_OPTION]})
+    def test_calls_multi_city_tool(self, mock_matrix):
         res = self.server.handle_request({
             "jsonrpc": "2.0", "id": 2, "method": "tools/call",
             "params": {"name": "search_multi_city", "arguments": {"legs": LEGS}},
         })
         data = json.loads(res["result"]["content"][0]["text"])
-        self.assertEqual(data["source"], "serpapi")
-        self.assertEqual(data["first_leg_flights"][0]["price"], "$700")
+        self.assertEqual(data["source"], "ita-matrix")
+        self.assertEqual(data["first_leg_flights"][0]["price"], "$1,450.00")
+        self.assertEqual(mock_matrix.call_args.kwargs["limit"], self.server.RESULT_LIMIT)
 
     @patch('search.ita_matrix.search', side_effect=Exception("Matrix didn't return results in time."))
-    @patch('search.google_browser.search_multi_city',
-           side_effect=google_block.GoogleBlocked("Google showed its unusual-traffic CAPTCHA in the browser."))
-    def test_captcha_and_matrix_failure_returns_error(self, mock_browser, mock_matrix):
-        self.addCleanup(google_block.clear)
-        with patch.dict(os.environ, {"SERPAPI_API_KEY": ""}):
-            res = self.server.handle_request({
-                "jsonrpc": "2.0", "id": 6, "method": "tools/call",
-                "params": {"name": "search_multi_city", "arguments": {"legs": LEGS}},
-            })
-        self.assertIn("CAPTCHA", res["error"]["message"])
-        self.assertIn("ITA Matrix failed too", res["error"]["message"])
+    def test_multi_city_matrix_failure_returns_error(self, mock_matrix):
+        res = self.server.handle_request({
+            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+            "params": {"name": "search_multi_city", "arguments": {"legs": LEGS}},
+        })
+        self.assertIn("in time", res["error"]["message"])
 
     @patch('search.get_flights')
     def test_calls_per_leg_tool(self, mock_get_flights):
@@ -765,23 +671,6 @@ class TestGoogleFallback(unittest.TestCase):
         self.assertIn("later_legs", out["note"])
         self.assertIsNotNone(google_block.active())
 
-    @patch('search.ita_matrix.search', return_value={"options": [MATRIX_ROUND_TRIP_OPTION]})
-    @patch('search.google_browser.search_multi_city',
-           side_effect=google_block.GoogleBlocked("Google showed its unusual-traffic CAPTCHA in the browser."))
-    def test_multi_city_captcha_uses_matrix(self, mock_browser, mock_matrix):
-        with patch.dict(os.environ, {"SERPAPI_API_KEY": ""}):
-            out = search.search_multi_city(LEGS)
-            self.assertEqual(out["source"], "ita-matrix")
-            self.assertIn("SERPAPI_API_KEY", out["fallback_reason"])
-            self.assertIn("CAPTCHA", out["fallback_reason"])
-            self.assertEqual(mock_matrix.call_args.args[1], "multi-city")
-            self.assertEqual(len(mock_matrix.call_args.args[0]), 3)
-
-            # The next multi-city search doesn't open the browser while the block is remembered.
-            search.search_multi_city(LEGS)
-        mock_browser.assert_called_once()
-        self.assertEqual(mock_matrix.call_count, 2)
-
     @patch('search.ita_matrix.search')
     @patch('search.get_flights')
     def test_bad_input_searches_neither(self, mock_get_flights, mock_matrix):
@@ -809,7 +698,6 @@ class TestGoogleFallback(unittest.TestCase):
         self.assertTrue(google_block.is_block(AssertionError("429 Result: Too Many Requests")))
         self.assertTrue(google_block.is_block(AssertionError("403 Result: Forbidden")))
         self.assertTrue(google_block.is_block(RuntimeError("Our systems have detected unusual traffic")))
-        self.assertTrue(google_block.is_block(google_block.GoogleBlocked("x")))
         self.assertFalse(google_block.is_block(RuntimeError("No flights found:\n# Flights")))
         self.assertFalse(google_block.is_block(AssertionError("500 Result: Server Error")))
 

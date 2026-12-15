@@ -40,8 +40,7 @@ python search.py SFO JFK 2026-03-01
 # Round trip: one ticket (options shown are outbound flights, priced for the round trip)
 python search.py --round-trip SFO LIS 2026-03-01 2026-03-08
 
-# Multi-city: one ticket for the whole trip (options shown are for the first flight).
-# Uses SerpApi (SERPAPI_API_KEY), then Google Flights in a browser, then ITA Matrix if Google shows a CAPTCHA.
+# Multi-city: one ticket for the whole trip, searched on ITA Matrix.
 python search.py --multi-city SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
 
 # Per-leg: a separate one-way search for each flight, plus the cheapest total
@@ -93,10 +92,10 @@ This repo includes a native **MCP Server** implementation (compatible with Claud
     ```
 2.  Restart Claude Desktop. You can now ask: "Find me cheap flights to Tokyo".
 
-The server exposes five tools. The four Google Flights tools move a search to ITA Matrix when Google blocks it (`"source": "ita-matrix"` plus a `fallback_reason` in the result), and skip Google for a while afterwards; delete `.google-block.json` to try Google again straight away.
+The server exposes five tools. The Google Flights tools (one-way, round trip and per-leg) move a search to ITA Matrix when Google blocks it (`"source": "ita-matrix"` plus a `fallback_reason` in the result), and skip Google for a while afterwards; delete `.google-block.json` to try Google again straight away.
 - `search_flights`: one-way search (`origin`, `destination`, `date`).
 - `search_round_trip`: prices a round trip as one ticket (`origin`, `destination`, `depart_date`, `return_date`). Results are outbound options, priced for the whole round trip.
-- `search_multi_city`: prices `legs` (2–6 `{origin, destination, date}` objects) as one ticket on Google Flights. Results are options for the first flight, priced for the whole trip. Google blocks automated multi-city searches with a CAPTCHA, so this uses [SerpApi](https://serpapi.com/google-flights-api) while your account has searches left (free plan: 250/month; add `"env": { "SERPAPI_API_KEY": "..." }` to the server's config above), then opens Google Flights in a browser window, and uses ITA Matrix if Google shows a CAPTCHA there. The browser fallbacks need `pip install playwright && playwright install chromium`.
+- `search_multi_city`: prices `legs` (2–6 `{origin, destination, date}` objects) as one ticket on ITA Matrix. Each option's leg 1 flight is listed with the flights it is sold with (`later_legs`), priced for the whole trip. Needs Playwright (`pip install playwright && playwright install chromium`); a search takes 20-60 seconds.
 - `search_flights_per_leg`: searches each of `legs` (up to 6) as its own one-way ticket and returns every leg's options plus `cheapest_total`.
 - `search_ita_matrix`: searches [ITA Matrix](https://matrix.itasoftware.com) for one ticket covering `legs` (one-way, round trip or multi-city). Each option lists all of its slices. Takes per-leg Matrix `routing`/`extension` codes (e.g. `AS+` for Alaska-marketed flights only), `max_stops`, `cabin`, `currency`, `sales_city`, and `details` (open the N cheapest results for layover minutes, booking classes, fare basis codes and a Google Flights link). It drives Matrix's own page in a headless browser (needs Playwright; `MATRIX_HEADLESS=0` shows the window), so a search takes 20-60 seconds.
 

@@ -4,8 +4,6 @@ import json
 import logging
 from datetime import datetime
 from fast_flights import FlightData, Passengers, get_flights
-import serpapi
-import google_browser
 import google_block
 import ita_matrix
 
@@ -101,7 +99,7 @@ def _clock(ts):
     return datetime.fromtimestamp(ts).strftime("%H:%M")
 
 
-def _with_matrix_fallback(google_search, matrix_search, google_source="google-flights"):
+def _with_matrix_fallback(google_search, matrix_search):
     """Search Google Flights, or ITA Matrix when Google is blocking or the Google search fails.
 
     A block (see google_block) is remembered, so searches go straight to Matrix until the wait
@@ -127,7 +125,7 @@ def _with_matrix_fallback(google_search, matrix_search, google_source="google-fl
                 reason = f"The Google Flights search failed ({_short(e)})"
         else:
             google_block.clear()
-            return {"source": google_source, **out}
+            return {"source": "google-flights", **out}
 
     log.warning("Using ITA Matrix: %s", reason)
     try:
@@ -248,63 +246,14 @@ def _matrix_itinerary(normalized, trip, limit):
 
 
 def search_multi_city(legs, limit=None, fetch_mode=None):
-    """One multi-city ticket on Google Flights, or ITA Matrix when Google is blocking.
+    """One multi-city ticket on ITA Matrix, with every flight of each option.
 
-    Google shows a CAPTCHA to automated multi-city searches, so this goes through SerpApi while
-    the account has searches left, then opens Google Flights in a browser. If Google is blocking
-    (a CAPTCHA in that browser, or a recent block on any search), it uses ITA Matrix instead.
-    Like Google Flights itself, results are the options for the first flight, each priced for the
-    whole trip. fetch_mode is accepted for a uniform signature and ignored.
+    Results keep the Google Flights shape: first_leg_flights are each option's leg 1 flights, with
+    the flights it is sold with in later_legs, priced for the whole ticket. fetch_mode is accepted
+    for a uniform signature and ignored.
     """
     normalized = normalize_legs(legs, min_legs=2)
-    key = serpapi.get_key()
-    left = None
-    result = None
-    serpapi_reason = None
-
-    if key:
-        left = serpapi.searches_left(key)
-        if left is not None and left <= 0:
-            serpapi_reason = "SerpApi has no searches left this month"
-        else:
-            try:
-                result = serpapi.search_multi_city(normalized, key, limit=limit)
-            except serpapi.OutOfSearches:
-                serpapi_reason = "SerpApi has no searches left this month"
-    else:
-        serpapi_reason = f"{serpapi.KEY_ENV} is not set"
-
-    if result is not None:
-        out = {
-            "type": "multi-city",
-            "source": "serpapi",
-            "legs": _legs_out(normalized),
-            "note": (
-                "Flights listed are options for leg 1 only. Each price is the total for the whole "
-                "multi-city ticket on Google Flights."
-            ),
-            **result,
-        }
-        if left is not None:
-            # The Account API count was taken just before this search, which used one.
-            out["serpapi_searches_left"] = max(left - 1, 0)
-        return out
-
-    out = _with_matrix_fallback(
-        lambda: {
-            "type": "multi-city",
-            "legs": _legs_out(normalized),
-            "note": (
-                "Flights listed are options for leg 1 only. Each price is the total for the whole "
-                "multi-city ticket on Google Flights."
-            ),
-            **google_browser.search_multi_city(normalized, limit=limit),
-        },
-        lambda: _matrix_itinerary(normalized, "multi-city", limit),
-        google_source="google-browser",
-    )
-    out["fallback_reason"] = "; ".join(r for r in (serpapi_reason, out.get("fallback_reason")) if r)
-    return out
+    return {"source": "ita-matrix", **_matrix_itinerary(normalized, "multi-city", limit)}
 
 
 def search_round_trip(origin, dest, depart_date, return_date, limit=None, fetch_mode=None):
