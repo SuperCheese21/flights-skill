@@ -1,7 +1,7 @@
 """Remembers that Google Flights is blocking automated searches, so searches use ITA Matrix for a
 while instead of asking Google again straight away.
 
-A block is Google's "Verifying your request" or "unusual traffic" page, its CAPTCHA, or a 403/429
+A block is Google's "Verifying your request" or "unusual traffic" page, a CAPTCHA, or a 403/429
 reply. After one, searches skip Google for COOLDOWN_MIN minutes, and each further block in a row
 doubles the wait (up to MAX_COOLDOWN_MIN). The first search after the wait tries Google again, and a
 Google search that works clears the record. Nothing here tries to get past a block: it only stops
@@ -26,13 +26,7 @@ _MARKERS = ("verifying your request", "unusual traffic", "/sorry/", "captcha", "
 _BLOCK_STATUS = re.compile(r"^(403|429) result:")
 
 
-class GoogleBlocked(Exception):
-    """Google answered a search with a block page or a CAPTCHA."""
-
-
 def is_block(exc):
-    if isinstance(exc, GoogleBlocked):
-        return True
     msg = str(exc).strip().lower()
     return bool(_BLOCK_STATUS.match(msg)) or any(m in msg for m in _MARKERS)
 

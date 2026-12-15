@@ -75,12 +75,12 @@ TOOLS = [
     {
         "name": "search_multi_city",
         "description": (
-            "Price a multi-city itinerary (2-6 flights) as ONE ticket on Google Flights. "
-            "Returns options for the first flight only; each price is the total for the whole "
-            "trip. Uses SerpApi while it has searches left, then Google Flights in a browser "
-            "window; if Google is blocking (a CAPTCHA), uses ITA Matrix instead, whose options "
-            "list every flight (later_legs). Compare with search_flights_per_leg, which prices "
-            "each flight as a separate one-way ticket."
+            "Price a multi-city itinerary (2-6 flights) as ONE ticket on ITA Matrix. Each option "
+            "lists its leg 1 flight with the flights it is sold with in later_legs; each price is "
+            "the total for the whole trip. Runs Matrix's page in a browser, so it takes about "
+            "20-60 seconds. For routing codes, cabin or fare details, use search_ita_matrix. "
+            "Compare with search_flights_per_leg, which prices each flight as a separate one-way "
+            "ticket."
         ),
         "inputSchema": {
             "type": "object",

@@ -253,6 +253,9 @@ def _fill_form(page, legs, trip, routing, ext, max_stops, cabin, currency, sales
             field = page.locator("input[placeholder='Date']").nth(i)
             field.click()
             field.type(_date(d), delay=30)
+            # Tab commits the typed date. Without it Matrix can keep the slice's date blank and send
+            # it as 2000-01-01, which moves that slice first and fails the search.
+            field.press("Tab")
             _close_overlays(page)
     _close_overlays(page)
 

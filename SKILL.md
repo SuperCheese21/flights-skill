@@ -43,24 +43,14 @@ python search.py --round-trip SFO LIS 2026-03-01 2026-03-08
 ```
 
 ### Multi-city itineraries (`search.py --multi-city` / MCP `search_multi_city`)
-Prices 2–6 flights as **one multi-city ticket** on Google Flights. Like Google Flights itself,
-results are the options for the first flight, each priced for the whole trip.
-
-Google shows a CAPTCHA to automated multi-city searches, so this works in three stages:
-1. **SerpApi** while the account has searches left (set `SERPAPI_API_KEY`; the free plan gives
-   250 searches a month). Checking the remaining count is free, and repeating an identical
-   search within an hour is served from SerpApi's cache for free.
-2. **A browser window** once SerpApi runs out (or no key is set). A Chromium window opens on
-   Google Flights, keeping its own profile in `.browser-profile/`. Needs Playwright:
-   `pip install playwright && playwright install chromium`.
-3. **ITA Matrix** if Google shows a CAPTCHA in that window, or blocked a recent search (see above).
-   The window closes straight away instead of waiting for someone to solve the CAPTCHA.
-
-The output's `source` says which was used (`serpapi`, `google-browser` or `ita-matrix`), plus
-`serpapi_searches_left` or `fallback_reason`.
+Prices 2–6 flights as **one multi-city ticket** on ITA Matrix (`source: "ita-matrix"`); Google
+Flights isn't asked. Results keep the Google Flights shape: `first_leg_flights` are each option's
+leg 1 flights, priced for the whole trip, and `later_legs` lists the flights each one is sold with.
+A search takes about 20-60 seconds. For routing codes, cabin or fare details, use
+`search.py --matrix` / `search_ita_matrix` (below).
 
 ```bash
-SERPAPI_API_KEY=... python search.py --multi-city SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
+python search.py --multi-city SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
 ```
 
 ### Separate one-way tickets per leg (`search.py --per-leg` / MCP `search_flights_per_leg`)
