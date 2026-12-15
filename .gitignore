@@ -4,3 +4,5 @@ __pycache__/
 .DS_Store
 mcp_server.log
 .browser-profile/
+.matrix-profile/
+.google-block.json

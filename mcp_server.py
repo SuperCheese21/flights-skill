@@ -12,7 +12,10 @@ logging.basicConfig(
     level=logging.INFO,
 )
 
-FETCH_MODE = "fallback"
+# Ask Google Flights directly. When Google blocks or the search fails, search.py moves it to ITA
+# Matrix. (fast-flights' "fallback" mode would first send the query to try.playwright.tech, which
+# now refuses every request, and would hide Google's block page from search.py.)
+FETCH_MODE = "common"
 RESULT_LIMIT = 10
 
 LEGS_SCHEMA = {
@@ -34,7 +37,11 @@ LEGS_SCHEMA = {
 TOOLS = [
     {
         "name": "search_flights",
-        "description": "Search for one-way flights using Google Flights data (Real-time pricing).",
+        "description": (
+            "Search for one-way flights on Google Flights (real-time pricing). If Google is "
+            "blocking automated searches, searches ITA Matrix instead (about 20-60 seconds) and "
+            "says so in source and fallback_reason."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -50,7 +57,9 @@ TOOLS = [
         "description": (
             "Price a round trip as ONE ticket on Google Flights. Google returns outbound options "
             "only; each price is the total for the whole round trip. Use search_flights_per_leg "
-            "to see return options too, priced as separate one-way tickets."
+            "to see return options too, priced as separate one-way tickets. If Google is blocking "
+            "automated searches, uses ITA Matrix instead, whose options also list the return "
+            "flights (later_legs)."
         ),
         "inputSchema": {
             "type": "object",
@@ -68,9 +77,10 @@ TOOLS = [
         "description": (
             "Price a multi-city itinerary (2-6 flights) as ONE ticket on Google Flights. "
             "Returns options for the first flight only; each price is the total for the whole "
-            "trip. Uses SerpApi while it has searches left, then opens a browser window where "
-            "the user may need to solve a CAPTCHA, which can take a few minutes. Compare with "
-            "search_flights_per_leg, which prices each flight as a separate one-way ticket."
+            "trip. Uses SerpApi while it has searches left, then Google Flights in a browser "
+            "window; if Google is blocking (a CAPTCHA), uses ITA Matrix instead, whose options "
+            "list every flight (later_legs). Compare with search_flights_per_leg, which prices "
+            "each flight as a separate one-way ticket."
         ),
         "inputSchema": {
             "type": "object",
@@ -84,13 +94,52 @@ TOOLS = [
             "Search each flight of an itinerary as its own one-way ticket and return the options "
             "for every leg plus the sum of the cheapest fare on each. Separate tickets are often "
             "priced differently from one multi-city ticket and are not protected against missed "
-            "connections."
+            "connections. Legs that Google blocks are searched on ITA Matrix instead."
         ),
         "inputSchema": {
             "type": "object",
             "properties": { "legs": LEGS_SCHEMA },
             "required": ["legs"]
         }
+    },
+    {
+        "name": "search_ita_matrix",
+        "description": (
+            "Search ITA Matrix (matrix.itasoftware.com) for one ticket covering the whole trip: "
+            "one-way (1 leg), round trip (2 legs, the second the reverse of the first) or multi-city "
+            "(2-6 legs). Unlike Google Flights results, every option lists all of its slices "
+            "(outbound and return) with times and connection airports. Supports Matrix routing codes "
+            "(e.g. 'AS+' = Alaska-marketed flights only, 'N' = nonstop) and extension codes per leg. "
+            "Set details to open the cheapest N results for layover minutes, booking classes, fare "
+            "basis codes, fare notes and a Google Flights link to that exact itinerary. Runs Matrix's "
+            "own page in a browser, so it takes about 20-60 seconds, plus ~5 seconds per detail."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "legs": {
+                    **LEGS_SCHEMA,
+                    "items": {
+                        **LEGS_SCHEMA["items"],
+                        "properties": {
+                            **LEGS_SCHEMA["items"]["properties"],
+                            "routing": {"type": "string", "description": "Matrix routing codes for this leg (optional)"},
+                            "extension": {"type": "string", "description": "Matrix extension codes for this leg (optional)"},
+                        },
+                    },
+                },
+                "trip": {
+                    "type": "string", "enum": ["one-way", "round-trip", "multi-city"],
+                    "description": "Defaults to one-way for 1 leg, round-trip for an out-and-back pair, else multi-city.",
+                },
+                "max_stops": {"type": "integer", "enum": [0, 1, 2], "description": "Stops per slice (default: no limit)."},
+                "cabin": {"type": "string", "enum": ["economy", "premium", "business", "first"], "description": "Default economy."},
+                "currency": {"type": "string", "description": "Currency code, default USD."},
+                "sales_city": {"type": "string", "description": "Point-of-sale city code (default: the origin city)."},
+                "details": {"type": "integer", "minimum": 0, "maximum": 10, "description": "Open this many of the cheapest results for segment details (default 0)."},
+            },
+            "required": ["legs"],
+        },
     },
 ]
 
@@ -124,6 +173,20 @@ def multi_city_logic(legs):
         raise e
 
 
+def matrix_logic(args):
+    logging.info(f"ITA Matrix search: {args}")
+    return search.search_ita_matrix(
+        args.get("legs"),
+        trip=args.get("trip"),
+        max_stops=args.get("max_stops"),
+        cabin=args.get("cabin") or "economy",
+        currency=args.get("currency") or "USD",
+        sales_city=args.get("sales_city"),
+        details=args.get("details") or 0,
+        limit=RESULT_LIMIT,
+    )
+
+
 def per_leg_logic(legs):
     logging.info(f"Per-leg search: {legs}")
     return search.search_per_leg(legs, limit=RESULT_LIMIT, fetch_mode=FETCH_MODE)
@@ -136,6 +199,7 @@ TOOL_HANDLERS = {
     ),
     "search_multi_city": lambda a: multi_city_logic(a.get("legs")),
     "search_flights_per_leg": lambda a: per_leg_logic(a.get("legs")),
+    "search_ita_matrix": matrix_logic,
 }
 
 def handle_request(req):

@@ -10,7 +10,8 @@ This tool wraps the [fast-flights](https://github.com/AWeirdDev/flights) library
 - **Real-time Google Flights Data**: Scrapes live prices via Protobuf reverse-engineering.
 - **One-way, Round-trip, Multi-city & Per-leg Searches**: Price a whole itinerary as one ticket, or search each flight separately and compare.
 - **Structured Output**: Returns clean JSON for AI consumption.
-- **Fast**: No browser automation required (uses `requests` fallback).
+- **Fast**: No browser automation required for Google Flights searches.
+- **ITA Matrix fallback**: When Google blocks automated searches, the same search runs on [ITA Matrix](https://matrix.itasoftware.com) and Google is left alone for a while (30 minutes, doubling with each block in a row).
 - **Unit Tested**: Includes comprehensive test suite.
 
 ## 📦 Installation
@@ -40,11 +41,15 @@ python search.py SFO JFK 2026-03-01
 python search.py --round-trip SFO LIS 2026-03-01 2026-03-08
 
 # Multi-city: one ticket for the whole trip (options shown are for the first flight).
-# Uses SerpApi (SERPAPI_API_KEY), then a browser where you solve any CAPTCHA.
+# Uses SerpApi (SERPAPI_API_KEY), then Google Flights in a browser, then ITA Matrix if Google shows a CAPTCHA.
 python search.py --multi-city SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
 
 # Per-leg: a separate one-way search for each flight, plus the cheapest total
 python search.py --per-leg SFO:LIS:2026-03-01 LIS:FCO:2026-03-06 FCO:SFO:2026-03-12
+
+# ITA Matrix: one ticket for the whole trip, with every slice of each option.
+# --details=N adds layovers, booking classes and fare bases for the N cheapest results.
+python search.py --matrix --details=3 SFO:LIS:2026-03-01 LIS:SFO:2026-03-08
 ```
 
 **Output** (one-way):
@@ -88,11 +93,12 @@ This repo includes a native **MCP Server** implementation (compatible with Claud
     ```
 2.  Restart Claude Desktop. You can now ask: "Find me cheap flights to Tokyo".
 
-The server exposes four tools:
+The server exposes five tools. The four Google Flights tools move a search to ITA Matrix when Google blocks it (`"source": "ita-matrix"` plus a `fallback_reason` in the result), and skip Google for a while afterwards; delete `.google-block.json` to try Google again straight away.
 - `search_flights`: one-way search (`origin`, `destination`, `date`).
 - `search_round_trip`: prices a round trip as one ticket (`origin`, `destination`, `depart_date`, `return_date`). Results are outbound options, priced for the whole round trip.
-- `search_multi_city`: prices `legs` (2–6 `{origin, destination, date}` objects) as one ticket on Google Flights. Results are options for the first flight, priced for the whole trip. Google blocks automated multi-city searches with a CAPTCHA, so this uses [SerpApi](https://serpapi.com/google-flights-api) while your account has searches left (free plan: 250/month; add `"env": { "SERPAPI_API_KEY": "..." }` to the server's config above), then opens a browser window where you solve the CAPTCHA yourself. The browser fallback needs `pip install playwright && playwright install chromium`.
+- `search_multi_city`: prices `legs` (2–6 `{origin, destination, date}` objects) as one ticket on Google Flights. Results are options for the first flight, priced for the whole trip. Google blocks automated multi-city searches with a CAPTCHA, so this uses [SerpApi](https://serpapi.com/google-flights-api) while your account has searches left (free plan: 250/month; add `"env": { "SERPAPI_API_KEY": "..." }` to the server's config above), then opens Google Flights in a browser window, and uses ITA Matrix if Google shows a CAPTCHA there. The browser fallbacks need `pip install playwright && playwright install chromium`.
 - `search_flights_per_leg`: searches each of `legs` (up to 6) as its own one-way ticket and returns every leg's options plus `cheapest_total`.
+- `search_ita_matrix`: searches [ITA Matrix](https://matrix.itasoftware.com) for one ticket covering `legs` (one-way, round trip or multi-city). Each option lists all of its slices. Takes per-leg Matrix `routing`/`extension` codes (e.g. `AS+` for Alaska-marketed flights only), `max_stops`, `cabin`, `currency`, `sales_city`, and `details` (open the N cheapest results for layover minutes, booking classes, fare basis codes and a Google Flights link). It drives Matrix's own page in a headless browser (needs Playwright; `MATRIX_HEADLESS=0` shows the window), so a search takes 20-60 seconds.
 
 ### OpenClaw
 Add this repo to your skills directory and map `flight_search` to:
