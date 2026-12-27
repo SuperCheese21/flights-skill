@@ -1,7 +1,32 @@
+---
+name: flights
+description: Search live flight prices and schedules with the flights MCP server (Google Flights and ITA Matrix). Use when the user wants to find, price or compare flights or airfare, including one-way, round-trip and multi-city trips, separate tickets versus one ticket, nonstop or cabin filters, and fare details.
+---
+
 # Flight Search Skill
 
 Search for flights using Google Flights (via `fast-flights` library), with ITA Matrix taking over
 when Google blocks automated searches.
+
+## How to search
+Use the `flights` MCP server's tools (in Claude Code they are named `mcp__flights__<tool>`; if they are
+deferred, load them with ToolSearch first):
+
+| The user wants | Tool |
+| --- | --- |
+| A one-way flight | `search_flights` |
+| A round trip on one ticket | `search_round_trip` |
+| A multi-city trip on one ticket | `search_multi_city` |
+| Each flight as a separate ticket, or a comparison with one ticket | `search_flights_per_leg` |
+| Nonstop or max stops, a cabin, an airline, another currency, return flight times, or fare details | `search_ita_matrix` |
+
+- Turn cities into 3-letter airport codes and relative dates into `YYYY-MM-DD`. Ask only if the origin,
+  destination or date can't be worked out. Dates must not be in the past.
+- Run searches one at a time: ITA Matrix searches share one browser profile and can't overlap.
+- Tell the user which source the prices came from, and whether a price covers the whole trip or one leg.
+  Prices are live and can change before booking. These tools only search; they can't book.
+- If the MCP tools aren't available, run `search.py` from this skill's directory with the venv's Python
+  (commands below), and tell the user the MCP server isn't connected (see Setup).
 
 ## When Google Flights blocks: ITA Matrix fallback
 Every search tries Google Flights first. If Google answers with its "Verifying your request" or
@@ -19,18 +44,12 @@ block; it only stops asking Google while Google is refusing.
 
 ## Tools
 
-### `flights_search`
-Search for one-way flights between two airports on a specific date.
+### One-way (`search.py ORIGIN DEST DATE` / MCP `search_flights`)
+Searches one-way flights between two airports on a date. The MCP tool takes `origin`, `destination`
+and `date`.
 
-**Parameters:**
-- `from`: Origin airport code (e.g. "SFO", "LHR").
-- `to`: Destination airport code (e.g. "JFK", "DXB").
-- `date`: Date in YYYY-MM-DD format.
-
-**Usage:**
-```javascript
-// Search flights from SF to NY
-flights_search({ from: "SFO", to: "JFK", date: "2026-03-01" })
+```bash
+python search.py SFO JFK 2026-03-01
 ```
 
 ### Round trips (`search.py --round-trip` / MCP `search_round_trip`)
@@ -89,9 +108,16 @@ python search.py --matrix PDX:HEL:2027-03-05 HEL:PDX:2027-03-26
 python search.py --matrix --details=3 --max-stops=1 PDX:LHR:2027-03-05 FCO:PDX:2027-03-26
 ```
 
-**Implementation:**
-The tool runs a Python script `search.py` in a virtual environment.
-
 ## Setup
-Ensure `python3` is available.
-Run `source venv/bin/activate && pip install fast-flights typing-extensions` to install dependencies.
+Run these in this directory. On macOS/Linux the venv's Python is `venv/bin/python` instead of
+`venv/Scripts/python`.
+
+```bash
+python -m venv venv
+venv/Scripts/python -m pip install -r requirements.txt
+venv/Scripts/python -m playwright install chromium
+claude mcp add --scope user flights -- "<this directory>/venv/Scripts/python.exe" "<this directory>/mcp_server.py"
+```
+
+Then start a new Claude Code session so the server's tools load. `claude mcp get flights` shows whether it
+connects.

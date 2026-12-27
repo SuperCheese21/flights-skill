@@ -1,0 +1,5 @@
+fast-flights<3
+# fast-flights 2.x asks for the "chrome_126" profile, which primp 1.0 removed.
+primp<1
+typing-extensions
+playwright
