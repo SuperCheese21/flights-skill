@@ -26,8 +26,10 @@ This tool wraps the [fast-flights](https://github.com/AWeirdDev/flights) library
     ```bash
     python3 -m venv venv
     source venv/bin/activate
-    pip install fast-flights typing-extensions
+    pip install -r requirements.txt
+    playwright install chromium
     ```
+    On Windows, activate with `venv\Scripts\activate` instead.
 
 ## 🛠️ Usage
 
@@ -76,8 +78,16 @@ python3 tests/test_search.py
 
 ## 🤖 Agent Integration
 
-### Claude Code (MCP)
-This repo includes a native **MCP Server** implementation (compatible with Claude Desktop).
+### Claude Code (skill + MCP)
+1.  Register the MCP server for all your projects (on Windows, use `venv/Scripts/python.exe`):
+    ```bash
+    claude mcp add --scope user flights -- "/absolute/path/to/flights-skill/venv/bin/python" "/absolute/path/to/flights-skill/mcp_server.py"
+    ```
+2.  Link or copy this repo to `~/.claude/skills/flights` so Claude loads `SKILL.md`.
+3.  Start a new session and ask: "Find me cheap flights to Tokyo".
+
+### Claude Desktop (MCP)
+This repo includes a native **MCP Server** implementation.
 
 1.  Add to your `claude_desktop_config.json`:
     ```json
